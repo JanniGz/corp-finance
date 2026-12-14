@@ -1,38 +1,161 @@
 (function () {
   const STORAGE_KEY = "pmba6003_prep_v1";
+  const USER_CACHE_PREFIX = "pmba6003_prep_user_";
+  const GUEST_SESSION_KEY = "pmba6003_guest";
   const LETTERS = ["A", "B", "C", "D", "E"];
   const EXAM_DATE = new Date("2026-12-19T14:00:00+08:00");
+  const IS_FILE_PROTOCOL = window.location.protocol === "file:";
+
+  const defaultFilters = {
+    topic: "ALL",
+    source: "ALL",
+    type: "ALL",
+    difficulty: "ALL",
+    status: "ALL",
+    search: "",
+    shuffle: false
+  };
 
   const defaultState = {
     theme: "light",
     practiceAnswers: {}, // { qId: selectedIndex }
     eliminated: {},      // { qId: [idx, ...] }
     flagged: [],         // [qId, ...]
-    mockHistory: []      // [{ date, score, total, pct, durationSec, mode, topicStats }]
+    mockHistory: [],     // [{ date, score, total, pct, durationSec, mode }]
+    lastTab: "dashboard",
+    lastQuestionId: null,
+    practiceFilters: { ...defaultFilters },
+    activeMock: null,
+    updatedAt: null
   };
 
-  function loadState() {
+  function normalizeState(parsed) {
+    const src = parsed && typeof parsed === "object" ? parsed : {};
+    const pf = src.practiceFilters && typeof src.practiceFilters === "object" ? src.practiceFilters : {};
+    return {
+      theme: src.theme === "dark" ? "dark" : "light",
+      practiceAnswers: src.practiceAnswers && typeof src.practiceAnswers === "object" ? { ...src.practiceAnswers } : {},
+      eliminated: src.eliminated && typeof src.eliminated === "object" ? { ...src.eliminated } : {},
+      flagged: Array.isArray(src.flagged) ? [...src.flagged] : [],
+      mockHistory: Array.isArray(src.mockHistory) ? [...src.mockHistory] : [],
+      lastTab: ["dashboard", "practice", "mock", "reference", "calculators"].includes(src.lastTab) ? src.lastTab : "dashboard",
+      lastQuestionId: typeof src.lastQuestionId === "string" ? src.lastQuestionId : null,
+      practiceFilters: {
+        topic: typeof pf.topic === "string" ? pf.topic : "ALL",
+        source: typeof pf.source === "string" ? pf.source : "ALL",
+        type: typeof pf.type === "string" ? pf.type : "ALL",
+        difficulty: typeof pf.difficulty === "string" ? pf.difficulty : "ALL",
+        status: typeof pf.status === "string" ? pf.status : "ALL",
+        search: typeof pf.search === "string" ? pf.search : "",
+        shuffle: Boolean(pf.shuffle)
+      },
+      activeMock: src.activeMock && typeof src.activeMock === "object" ? src.activeMock : null,
+      updatedAt: typeof src.updatedAt === "string" ? src.updatedAt : null
+    };
+  }
+
+  function loadLocalState(key = STORAGE_KEY) {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(key);
       if (!raw) return structuredClone(defaultState);
-      const parsed = JSON.parse(raw);
-      return {
-        theme: parsed.theme === "dark" ? "dark" : "light",
-        practiceAnswers: parsed.practiceAnswers || {},
-        eliminated: parsed.eliminated || {},
-        flagged: Array.isArray(parsed.flagged) ? parsed.flagged : [],
-        mockHistory: Array.isArray(parsed.mockHistory) ? parsed.mockHistory : []
-      };
+      return normalizeState(JSON.parse(raw));
     } catch (_) {
       return structuredClone(defaultState);
     }
   }
 
-  let state = loadState();
-  function saveState() {
+  let currentUser = null;
+  let guestMode = false;
+  let authMode = "login";
+  let syncTimer = null;
+  let pendingCloudSave = false;
+  let isRestoringState = false;
+
+  let state = IS_FILE_PROTOCOL ? loadLocalState(STORAGE_KEY) : structuredClone(defaultState);
+
+  function setSyncStatus(kind, label) {
+    const pill = $("#sync-status-pill");
+    if (!pill) return;
+    pill.classList.remove("is-saved", "is-syncing", "is-error", "is-local");
+    pill.classList.add(`is-${kind}`);
+    pill.textContent = label;
+  }
+
+  function updateAccountHeader() {
+    const controls = $("#account-controls");
+    const label = $("#account-user-label");
+    const btn = $("#account-action-btn");
+    if (!controls || !label || !btn) return;
+    if (IS_FILE_PROTOCOL) {
+      controls.classList.add("hidden");
+      return;
+    }
+    controls.classList.remove("hidden");
+    if (currentUser) {
+      label.textContent = currentUser.displayName || currentUser.identifier;
+      label.classList.remove("hidden");
+      btn.textContent = "Sign Out";
+    } else {
+      label.textContent = "";
+      label.classList.add("hidden");
+      btn.textContent = "Sign In";
+    }
+  }
+
+  function saveState({ immediate = false } = {}) {
+    state.updatedAt = new Date().toISOString();
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const targetKey = currentUser ? `${USER_CACHE_PREFIX}${currentUser.id}` : STORAGE_KEY;
+      localStorage.setItem(targetKey, JSON.stringify(state));
     } catch (_) {}
+
+    if (currentUser && !IS_FILE_PROTOCOL) {
+      pendingCloudSave = true;
+      setSyncStatus("syncing", "↻ Syncing...");
+      clearTimeout(syncTimer);
+      if (immediate) {
+        flushCloudSave();
+      } else {
+        syncTimer = setTimeout(() => {
+          flushCloudSave();
+        }, 500);
+      }
+    }
+  }
+
+  async function flushCloudSave({ keepalive = false } = {}) {
+    if (!currentUser || IS_FILE_PROTOCOL) return false;
+    if (mockSession && !mockSession.finished) {
+      snapshotActiveMock();
+    }
+    clearTimeout(syncTimer);
+    try {
+      const res = await fetch("/api/progress", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ progress: state }),
+        keepalive
+      });
+      if (res.status === 401) {
+        pendingCloudSave = false;
+        currentUser = null;
+        updateAccountHeader();
+        setSyncStatus("error", "Session expired");
+        showAuthGate({ checking: false, mode: "login", message: "Your session expired. Please sign in to resume saving." });
+        return false;
+      }
+      if (!res.ok) {
+        setSyncStatus("error", "⚠ Sync retrying");
+        return false;
+      }
+      pendingCloudSave = false;
+      setSyncStatus("saved", "☁ Saved");
+      return true;
+    } catch (_) {
+      setSyncStatus("error", "⚠ Sync retrying");
+      return false;
+    }
   }
 
   const QUESTIONS = window.CF_QUESTIONS || [];
@@ -121,13 +244,57 @@
     activeTab = tab;
     $$(".nav-tab").forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === tab));
     $$(".view-section").forEach((sec) => sec.classList.toggle("active", sec.id === `view-${tab}`));
+    if (!isRestoringState && state.lastTab !== tab) {
+      state.lastTab = tab;
+      saveState();
+    }
     if (tab === "dashboard") renderDashboard();
     if (tab === "practice") renderPractice();
     if (tab === "reference") renderReference();
   }
 
+  function renderResumeCard() {
+    const card = $("#resume-card");
+    const summaryEl = $("#resume-summary");
+    const btn = $("#resume-action-btn");
+    if (!card || !summaryEl || !btn) return;
+
+    if (state.activeMock && Array.isArray(state.activeMock.questionIds) && state.activeMock.questionIds.length > 0) {
+      const ansCount = Object.keys(state.activeMock.answers || {}).length;
+      const totCount = state.activeMock.questionIds.length;
+      const timeStr = formatTimer(state.activeMock.remainingSec ?? state.activeMock.totalSec ?? 0);
+      const label = state.activeMock.mode === "sprint" ? "15-Q Sprint" : "33-Q Mock Exam";
+      summaryEl.textContent = `Paused ${label}: ${ansCount}/${totCount} answered · ${timeStr} remaining.`;
+      btn.textContent = "Resume Mock Exam →";
+      card.classList.remove("hidden");
+      return;
+    }
+
+    if (state.lastQuestionId && Q_MAP[state.lastQuestionId]) {
+      const q = Q_MAP[state.lastQuestionId];
+      const tName = TOPIC_MAP[q.topic] ? TOPIC_MAP[q.topic].shortName : q.topic;
+      const done = Object.keys(state.practiceAnswers).filter((id) => Q_MAP[id]).length;
+      summaryEl.textContent = `Last position: ${q.id} (${tName}) · ${done} of ${QUESTIONS.length} questions answered.`;
+      btn.textContent = `Continue at ${q.id} →`;
+      card.classList.remove("hidden");
+      return;
+    }
+
+    const attempted = Object.keys(state.practiceAnswers).filter((id) => Q_MAP[id]).length;
+    if (attempted > 0) {
+      summaryEl.textContent = `${attempted} of ${QUESTIONS.length} practice questions answered so far.`;
+      btn.textContent = "Continue Practice →";
+      card.classList.remove("hidden");
+      return;
+    }
+
+    card.classList.add("hidden");
+  }
+
   // Dashboard
   function renderDashboard() {
+    // Dashboard
+    renderResumeCard();
     const total = QUESTIONS.length;
     const answeredEntries = Object.entries(state.practiceAnswers).filter(([id]) => Q_MAP[id]);
     const attempted = answeredEntries.length;
@@ -201,8 +368,25 @@
       }).join("");
   }
 
-  function applyPracticeFilters(preserveCurrentId = false) {
-    const prevId = preserveCurrentId ? filteredIds[practiceIndex] : null;
+  function applyFiltersToDom(filters) {
+    const pf = filters || defaultFilters;
+    const setVal = (sel, val, fallback) => {
+      const el = $(sel);
+      if (!el) return;
+      el.value = val;
+      if (el.value !== val) el.value = fallback;
+    };
+    setVal("#filter-topic", pf.topic || "ALL", "ALL");
+    setVal("#filter-source", pf.source || "ALL", "ALL");
+    setVal("#filter-type", pf.type || "ALL", "ALL");
+    setVal("#filter-difficulty", pf.difficulty || "ALL", "ALL");
+    setVal("#filter-status", pf.status || "ALL", "ALL");
+    $("#filter-search").value = pf.search || "";
+    $("#practice-shuffle-toggle").checked = Boolean(pf.shuffle);
+  }
+
+  function applyPracticeFilters(preserveCurrentId = false, { save = true, targetQuestionId = null } = {}) {
+    const prevId = targetQuestionId || (preserveCurrentId ? filteredIds[practiceIndex] : null);
     const topic = $("#filter-topic").value;
     const source = $("#filter-source").value;
     const type = $("#filter-type").value;
@@ -210,6 +394,8 @@
     const status = $("#filter-status").value;
     const search = $("#filter-search").value.trim().toLowerCase();
     const shuffle = $("#practice-shuffle-toggle").checked;
+
+    state.practiceFilters = { topic, source, type, difficulty: diff, status, search: $("#filter-search").value.trim(), shuffle };
 
     let list = QUESTIONS.filter((q) => {
       if (topic !== "ALL" && q.topic !== topic) return false;
@@ -243,6 +429,11 @@
       practiceIndex = filteredIds.indexOf(prevId);
     } else {
       practiceIndex = 0;
+    }
+
+    if (save && !isRestoringState) {
+      state.lastQuestionId = filteredIds[practiceIndex] || state.lastQuestionId;
+      saveState();
     }
     renderPractice();
   }
@@ -365,15 +556,9 @@
     }).join("");
   }
 
-  function resetPracticeFilters() {
-    $("#filter-topic").value = "ALL";
-    $("#filter-source").value = "ALL";
-    $("#filter-type").value = "ALL";
-    $("#filter-difficulty").value = "ALL";
-    $("#filter-status").value = "ALL";
-    $("#filter-search").value = "";
-    $("#practice-shuffle-toggle").checked = false;
-    applyPracticeFilters(false);
+  function resetPracticeFilters({ save = true } = {}) {
+    applyFiltersToDom(defaultFilters);
+    applyPracticeFilters(false, { save });
   }
 
   // Mock Exam Engine
@@ -429,6 +614,85 @@
     return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
   }
 
+  function snapshotActiveMock() {
+    if (!mockSession || mockSession.finished) {
+      state.activeMock = null;
+      return;
+    }
+    state.activeMock = {
+      questionIds: mockSession.questions.map((q) => q.id),
+      answers: { ...mockSession.answers },
+      eliminated: structuredClone(mockSession.eliminated),
+      flagged: Array.from(mockSession.flagged),
+      currentIdx: mockSession.currentIdx,
+      remainingSec: mockSession.remainingSec,
+      totalSec: mockSession.totalSec,
+      mode: mockSession.mode,
+      savedAt: new Date().toISOString()
+    };
+  }
+
+  function attachMockTimer() {
+    if (!mockSession) return;
+    if (mockSession.timerId) clearInterval(mockSession.timerId);
+    let ticks = 0;
+    mockSession.timerId = setInterval(() => {
+      if (!mockSession || mockSession.paused || mockSession.finished) return;
+      mockSession.remainingSec--;
+      ticks++;
+      updateMockTimerUI();
+      if (ticks % 30 === 0) {
+        snapshotActiveMock();
+        saveState();
+      }
+      if (mockSession.remainingSec <= 0) {
+        finishMockExam(true);
+      }
+    }, 1000);
+  }
+
+  function resumeSavedMockIfValid() {
+    if (mockSession && mockSession.timerId) {
+      clearInterval(mockSession.timerId);
+      mockSession = null;
+    }
+    const saved = state.activeMock;
+    if (!saved || !Array.isArray(saved.questionIds) || saved.questionIds.length === 0) {
+      $("#mock-active").classList.add("hidden");
+      $("#mock-report").classList.add("hidden");
+      $("#mock-lobby").classList.remove("hidden");
+      return false;
+    }
+    const qs = saved.questionIds.map((id) => Q_MAP[id]).filter(Boolean);
+    if (qs.length === 0) {
+      state.activeMock = null;
+      return false;
+    }
+    mockSession = {
+      questions: qs,
+      answers: saved.answers && typeof saved.answers === "object" ? { ...saved.answers } : {},
+      eliminated: saved.eliminated && typeof saved.eliminated === "object" ? structuredClone(saved.eliminated) : {},
+      flagged: new Set(Array.isArray(saved.flagged) ? saved.flagged : []),
+      currentIdx: Math.min(Math.max(0, saved.currentIdx || 0), qs.length - 1),
+      remainingSec: Number.isFinite(saved.remainingSec) ? saved.remainingSec : (saved.totalSec || 10800),
+      totalSec: Number.isFinite(saved.totalSec) ? saved.totalSec : 10800,
+      paused: true,
+      finished: false,
+      mode: saved.mode === "sprint" ? "sprint" : "full",
+      timerId: null
+    };
+    attachMockTimer();
+    $("#mock-lobby").classList.add("hidden");
+    $("#mock-report").classList.add("hidden");
+    $("#mock-active").classList.remove("hidden");
+    $("#mock-pause-btn").textContent = "Resume";
+    $("#mock-title-label").textContent = mockSession.mode === "sprint"
+      ? "Quick Sprint Simulation (15 Questions)"
+      : "Final Exam Simulation (33 Questions)";
+    renderMockActive();
+    return true;
+  }
+
   function startMockExam(count, minutes, mode) {
     const selected = pickStratifiedQuestions(count, mode);
     if (mockSession && mockSession.timerId) clearInterval(mockSession.timerId);
@@ -447,18 +711,14 @@
       timerId: null
     };
 
-    mockSession.timerId = setInterval(() => {
-      if (!mockSession || mockSession.paused || mockSession.finished) return;
-      mockSession.remainingSec--;
-      updateMockTimerUI();
-      if (mockSession.remainingSec <= 0) {
-        finishMockExam(true);
-      }
-    }, 1000);
+    attachMockTimer();
+    snapshotActiveMock();
+    saveState();
 
     $("#mock-lobby").classList.add("hidden");
     $("#mock-report").classList.add("hidden");
     $("#mock-active").classList.remove("hidden");
+    $("#mock-pause-btn").textContent = "Pause";
     $("#mock-title-label").textContent = count === 15 ? "Quick Sprint Simulation (15 Questions)" : "Final Exam Simulation (33 Questions)";
     renderMockActive();
   }
@@ -544,7 +804,8 @@
       mode: mockSession.mode
     });
     state.mockHistory = state.mockHistory.slice(0, 15);
-    saveState();
+    state.activeMock = null;
+    saveState({ immediate: true });
 
     $("#mock-active").classList.add("hidden");
     const reportEl = $("#mock-report");
@@ -691,13 +952,13 @@
       startMockExam(33, 180, "balanced");
     });
     $("#dash-practice-official-btn").addEventListener("click", () => {
-      resetPracticeFilters();
+      resetPracticeFilters({ save: false });
       $("#filter-source").value = "Final Exam Sample";
       applyPracticeFilters(false);
       switchTab("practice");
     });
     $("#dash-drill-mistakes-btn").addEventListener("click", () => {
-      resetPracticeFilters();
+      resetPracticeFilters({ save: false });
       $("#filter-status").value = "MISSED";
       applyPracticeFilters(false);
       switchTab("practice");
@@ -707,23 +968,42 @@
       switchTab("practice");
     });
     $("#dash-go-tutorials-btn").addEventListener("click", () => {
-      resetPracticeFilters();
+      resetPracticeFilters({ save: false });
       $("#filter-source").value = "Tutorial 3";
       applyPracticeFilters(false);
       switchTab("practice");
     });
     $("#dash-go-excel-btn").addEventListener("click", () => {
-      resetPracticeFilters();
+      resetPracticeFilters({ save: false });
       $("#filter-type").value = "Excel";
       applyPracticeFilters(false);
       switchTab("practice");
     });
     $("#dash-go-cheatsheet-btn").addEventListener("click", () => switchTab("reference"));
 
+    $("#resume-action-btn").addEventListener("click", () => {
+      if (state.activeMock && resumeSavedMockIfValid()) {
+        switchTab("mock");
+        showToast("Resumed your mock exam (paused — click Resume when ready)");
+        return;
+      }
+      if (state.lastQuestionId && Q_MAP[state.lastQuestionId]) {
+        applyFiltersToDom(state.practiceFilters);
+        applyPracticeFilters(false, { save: false, targetQuestionId: state.lastQuestionId });
+        if (!filteredIds.includes(state.lastQuestionId)) {
+          applyFiltersToDom(defaultFilters);
+          applyPracticeFilters(false, { save: false, targetQuestionId: state.lastQuestionId });
+        }
+        switchTab("practice");
+        return;
+      }
+      switchTab("practice");
+    });
+
     $("#topic-mastery-list").addEventListener("click", (e) => {
       const row = e.target.closest("[data-jump-topic]");
       if (!row) return;
-      resetPracticeFilters();
+      resetPracticeFilters({ save: false });
       $("#filter-topic").value = row.dataset.jumpTopic;
       applyPracticeFilters(false);
       switchTab("practice");
@@ -742,10 +1022,14 @@
 
     $("#reset-progress-btn").addEventListener("click", () => {
       if (!window.confirm("Reset all saved practice answers, flags, and mock history?")) return;
+      if (mockSession && mockSession.timerId) {
+        clearInterval(mockSession.timerId);
+        mockSession = null;
+      }
       const keepTheme = state.theme;
       state = structuredClone(defaultState);
       state.theme = keepTheme;
-      saveState();
+      saveState({ immediate: true });
       renderDashboard();
       showToast("Progress reset");
     });
@@ -755,7 +1039,7 @@
       $(sel).addEventListener("change", () => applyPracticeFilters(false));
     });
     $("#filter-search").addEventListener("input", () => applyPracticeFilters(false));
-    $("#practice-clear-filters-btn").addEventListener("click", resetPracticeFilters);
+    $("#practice-clear-filters-btn").addEventListener("click", () => resetPracticeFilters());
 
     // Practice Stage delegation
     $("#practice-stage").addEventListener("click", (e) => {
@@ -766,6 +1050,7 @@
       if (optBtn) {
         const idx = parseInt(optBtn.dataset.optIdx, 10);
         state.practiceAnswers[qId] = idx;
+        state.lastQuestionId = qId;
         saveState();
         renderPractice();
         return;
@@ -776,6 +1061,7 @@
         const i = state.flagged.indexOf(qId);
         if (i >= 0) state.flagged.splice(i, 1);
         else state.flagged.push(qId);
+        state.lastQuestionId = qId;
         saveState();
         renderPractice();
         return;
@@ -789,12 +1075,17 @@
 
       if (e.target.id === "p-prev-btn" && practiceIndex > 0) {
         practiceIndex--;
+        state.lastQuestionId = filteredIds[practiceIndex];
+        saveState();
         renderPractice();
       } else if (e.target.id === "p-next-btn" && practiceIndex < filteredIds.length - 1) {
         practiceIndex++;
+        state.lastQuestionId = filteredIds[practiceIndex];
+        saveState();
         renderPractice();
       } else if (e.target.id === "p-retry-btn") {
         delete state.practiceAnswers[qId];
+        state.lastQuestionId = qId;
         saveState();
         renderPractice();
       }
@@ -811,6 +1102,7 @@
       if (pos >= 0) arr.splice(pos, 1);
       else arr.push(idx);
       state.eliminated[qId] = arr;
+      state.lastQuestionId = qId;
       saveState();
       renderPractice();
     });
@@ -819,6 +1111,8 @@
       const cell = e.target.closest("[data-nav-idx]");
       if (!cell) return;
       practiceIndex = parseInt(cell.dataset.navIdx, 10);
+      state.lastQuestionId = filteredIds[practiceIndex];
+      saveState();
       renderPractice();
     });
 
@@ -833,12 +1127,16 @@
       if (!mockSession) return;
       mockSession.paused = !mockSession.paused;
       $("#mock-pause-btn").textContent = mockSession.paused ? "Resume" : "Pause";
+      snapshotActiveMock();
+      saveState();
     });
     $("#mock-submit-btn").addEventListener("click", () => finishMockExam(false));
     $("#mock-quit-btn").addEventListener("click", () => {
       if (!window.confirm("Exit this mock exam without saving a score?")) return;
       clearInterval(mockSession.timerId);
       mockSession = null;
+      state.activeMock = null;
+      saveState({ immediate: true });
       $("#mock-active").classList.add("hidden");
       $("#mock-lobby").classList.remove("hidden");
     });
@@ -850,6 +1148,8 @@
       const optBtn = e.target.closest(".option-btn");
       if (optBtn) {
         mockSession.answers[q.id] = parseInt(optBtn.dataset.optIdx, 10);
+        snapshotActiveMock();
+        saveState();
         renderMockActive();
         return;
       }
@@ -858,15 +1158,21 @@
       if (flagBtn) {
         if (mockSession.flagged.has(q.id)) mockSession.flagged.delete(q.id);
         else mockSession.flagged.add(q.id);
+        snapshotActiveMock();
+        saveState();
         renderMockActive();
         return;
       }
 
       if (e.target.id === "m-prev-btn" && mockSession.currentIdx > 0) {
         mockSession.currentIdx--;
+        snapshotActiveMock();
+        saveState();
         renderMockActive();
       } else if (e.target.id === "m-next-btn" && mockSession.currentIdx < mockSession.questions.length - 1) {
         mockSession.currentIdx++;
+        snapshotActiveMock();
+        saveState();
         renderMockActive();
       }
     });
@@ -883,6 +1189,8 @@
       if (pos >= 0) arr.splice(pos, 1);
       else arr.push(idx);
       mockSession.eliminated[q.id] = arr;
+      snapshotActiveMock();
+      saveState();
       renderMockActive();
     });
 
@@ -891,6 +1199,8 @@
       const cell = e.target.closest("[data-mock-nav]");
       if (!cell) return;
       mockSession.currentIdx = parseInt(cell.dataset.mockNav, 10);
+      snapshotActiveMock();
+      saveState();
       renderMockActive();
     });
 
@@ -900,6 +1210,7 @@
 
     // Keyboard Shortcuts
     document.addEventListener("keydown", (e) => {
+      if (!$("#auth-gate").classList.contains("hidden")) return;
       const tag = (e.target && e.target.tagName) || "";
       if (["INPUT", "SELECT", "TEXTAREA"].includes(tag)) return;
       if (activeTab !== "practice" && !(activeTab === "mock" && mockSession && !mockSession.finished)) return;
@@ -913,16 +1224,28 @@
         const qId = filteredIds[practiceIndex];
         if (chosenIdx >= 0) {
           state.practiceAnswers[qId] = chosenIdx;
+          state.lastQuestionId = qId;
           saveState();
           renderPractice();
         } else if (e.key === "ArrowRight" || key === "N") {
-          if (practiceIndex < filteredIds.length - 1) { practiceIndex++; renderPractice(); }
+          if (practiceIndex < filteredIds.length - 1) {
+            practiceIndex++;
+            state.lastQuestionId = filteredIds[practiceIndex];
+            saveState();
+            renderPractice();
+          }
         } else if (e.key === "ArrowLeft" || key === "P") {
-          if (practiceIndex > 0) { practiceIndex--; renderPractice(); }
+          if (practiceIndex > 0) {
+            practiceIndex--;
+            state.lastQuestionId = filteredIds[practiceIndex];
+            saveState();
+            renderPractice();
+          }
         } else if (key === "F") {
           const i = state.flagged.indexOf(qId);
           if (i >= 0) state.flagged.splice(i, 1);
           else state.flagged.push(qId);
+          state.lastQuestionId = qId;
           saveState();
           renderPractice();
         }
@@ -930,34 +1253,278 @@
         const q = mockSession.questions[mockSession.currentIdx];
         if (chosenIdx >= 0) {
           mockSession.answers[q.id] = chosenIdx;
+          snapshotActiveMock();
+          saveState();
           renderMockActive();
         } else if (e.key === "ArrowRight" || key === "N") {
-          if (mockSession.currentIdx < mockSession.questions.length - 1) { mockSession.currentIdx++; renderMockActive(); }
+          if (mockSession.currentIdx < mockSession.questions.length - 1) {
+            mockSession.currentIdx++;
+            snapshotActiveMock();
+            saveState();
+            renderMockActive();
+          }
         } else if (e.key === "ArrowLeft" || key === "P") {
-          if (mockSession.currentIdx > 0) { mockSession.currentIdx--; renderMockActive(); }
+          if (mockSession.currentIdx > 0) {
+            mockSession.currentIdx--;
+            snapshotActiveMock();
+            saveState();
+            renderMockActive();
+          }
         } else if (key === "F") {
           if (mockSession.flagged.has(q.id)) mockSession.flagged.delete(q.id);
           else mockSession.flagged.add(q.id);
+          snapshotActiveMock();
+          saveState();
           renderMockActive();
         }
       }
     });
+
+    // Auth UI & Cloud Flush Listeners
+    $("#auth-tab-login").addEventListener("click", () => setAuthTab("login"));
+    $("#auth-tab-register").addEventListener("click", () => setAuthTab("register"));
+    $("#auth-form").addEventListener("submit", handleAuthSubmit);
+    $("#auth-guest-btn").addEventListener("click", enterGuestMode);
+    $("#account-action-btn").addEventListener("click", async () => {
+      if (currentUser) {
+        await handleSignOut();
+      } else {
+        showAuthGate({ checking: false, mode: "login" });
+      }
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden" && currentUser && (pendingCloudSave || (mockSession && !mockSession.finished))) {
+        flushCloudSave({ keepalive: true });
+      }
+    });
+    window.addEventListener("pagehide", () => {
+      if (currentUser && (pendingCloudSave || (mockSession && !mockSession.finished))) {
+        flushCloudSave({ keepalive: true });
+      }
+    });
+    window.addEventListener("online", () => {
+      if (currentUser && pendingCloudSave) {
+        flushCloudSave();
+      }
+    });
+  }
+
+  function setAuthError(msg) {
+    const errEl = $("#auth-error");
+    if (!errEl) return;
+    if (!msg) {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    } else {
+      errEl.textContent = msg;
+      errEl.classList.remove("hidden");
+    }
+  }
+
+  function setAuthTab(mode) {
+    authMode = mode === "register" ? "register" : "login";
+    const isReg = authMode === "register";
+    $("#auth-tab-login").classList.toggle("active", !isReg);
+    $("#auth-tab-login").setAttribute("aria-selected", String(!isReg));
+    $("#auth-tab-register").classList.toggle("active", isReg);
+    $("#auth-tab-register").setAttribute("aria-selected", String(isReg));
+    $("#auth-display-name-group").classList.toggle("hidden", !isReg);
+    $("#auth-password").setAttribute("autocomplete", isReg ? "new-password" : "current-password");
+    $("#auth-submit-btn").textContent = isReg ? "Create Account & Save Progress" : "Sign In & Continue";
+    setAuthError("");
+
+    const importNote = $("#auth-import-note");
+    if (isReg) {
+      const guest = loadLocalState(STORAGE_KEY);
+      const count = Object.keys(guest.practiceAnswers).length;
+      if (count > 0 || guest.mockHistory.length > 0) {
+        importNote.textContent = `Existing browser progress (${count} answers, ${guest.mockHistory.length} mocks) will be imported into your new account.`;
+        importNote.classList.remove("hidden");
+      } else {
+        importNote.classList.add("hidden");
+      }
+    } else {
+      importNote.classList.add("hidden");
+    }
+  }
+
+  function showAuthGate({ checking = false, mode = "login", message = "" } = {}) {
+    const gate = $("#auth-gate");
+    gate.classList.remove("hidden");
+    $("#auth-checking").classList.toggle("hidden", !checking);
+    $("#auth-panel").classList.toggle("hidden", checking);
+    if (!checking) {
+      setAuthTab(mode);
+      if (message) setAuthError(message);
+    }
+  }
+
+  function hideAuthGate() {
+    $("#auth-gate").classList.add("hidden");
+  }
+
+  function restoreUserStateAndResume(cloudProgress, { autoNavigate = true } = {}) {
+    isRestoringState = true;
+    try {
+      state = normalizeState(cloudProgress || defaultState);
+      applyTheme();
+      applyFiltersToDom(state.practiceFilters);
+      applyPracticeFilters(false, { save: false, targetQuestionId: state.lastQuestionId });
+      const hasActiveMock = resumeSavedMockIfValid();
+      renderDashboard();
+      renderReference();
+
+      if (autoNavigate) {
+        if (hasActiveMock && state.lastTab === "mock") {
+          switchTab("mock");
+          showToast("Welcome back! Your mock exam is paused right where you left off.");
+        } else if (state.lastTab && state.lastTab !== "dashboard") {
+          switchTab(state.lastTab);
+          if (state.lastTab === "practice" && state.lastQuestionId) {
+            showToast(`Welcome back! Resumed at ${state.lastQuestionId}.`);
+          } else {
+            showToast("Welcome back! Resumed where you left off.");
+          }
+        } else {
+          switchTab("dashboard");
+        }
+      }
+    } finally {
+      isRestoringState = false;
+    }
+  }
+
+  async function handleAuthSubmit(e) {
+    e.preventDefault();
+    setAuthError("");
+    const identifier = $("#auth-identifier").value.trim();
+    const password = $("#auth-password").value;
+    const displayName = $("#auth-display-name").value.trim();
+    const remember = $("#auth-remember").checked;
+    const btn = $("#auth-submit-btn");
+
+    btn.disabled = true;
+    const origText = btn.textContent;
+    btn.textContent = authMode === "register" ? "Creating Account…" : "Signing In…";
+
+    try {
+      const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+      const payload = { identifier, password, remember };
+      if (authMode === "register") {
+        payload.displayName = displayName;
+        payload.initialProgress = loadLocalState(STORAGE_KEY);
+      }
+
+      const res = await fetch(endpoint, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.authenticated) {
+        setAuthError(data.error || "Authentication failed. Please check your credentials.");
+        return;
+      }
+
+      sessionStorage.removeItem(GUEST_SESSION_KEY);
+      guestMode = false;
+      currentUser = data.user;
+      $("#auth-password").value = "";
+      updateAccountHeader();
+      setSyncStatus("saved", "☁ Saved");
+      hideAuthGate();
+      restoreUserStateAndResume(data.progress, { autoNavigate: true });
+    } catch (_) {
+      setAuthError("Network error while connecting to the server. Please try again.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+
+  function enterGuestMode() {
+    guestMode = true;
+    currentUser = null;
+    sessionStorage.setItem(GUEST_SESSION_KEY, "1");
+    updateAccountHeader();
+    setSyncStatus("local", "Local only");
+    hideAuthGate();
+    restoreUserStateAndResume(loadLocalState(STORAGE_KEY), { autoNavigate: true });
+    showToast("Continuing as guest (saved in this browser only)");
+  }
+
+  async function handleSignOut() {
+    if (pendingCloudSave || (mockSession && !mockSession.finished)) {
+      await flushCloudSave();
+    }
+    if (mockSession && mockSession.timerId) {
+      clearInterval(mockSession.timerId);
+      mockSession = null;
+    }
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+    } catch (_) {}
+    currentUser = null;
+    guestMode = false;
+    pendingCloudSave = false;
+    state = structuredClone(defaultState);
+    updateAccountHeader();
+    setSyncStatus("local", "Not signed in");
+    renderDashboard();
+    showAuthGate({ checking: false, mode: "login" });
+    showToast("Signed out — your progress is saved to your account.");
   }
 
   // Init
-  function init() {
+  async function init() {
     applyTheme();
     updateCountdown();
     setInterval(updateCountdown, 30000);
     populateTopicSelect();
     bindEvents();
-    renderDashboard();
-    renderReference();
 
     if (window.CF_CALCULATORS) {
       window.CF_CALCULATORS.renderCalculatorSuite($("#calculators-main-mount"), "tvm");
       window.CF_CALCULATORS.renderCalculatorSuite($("#calculators-drawer-mount"), "bond");
     }
+
+    if (IS_FILE_PROTOCOL) {
+      updateAccountHeader();
+      setSyncStatus("local", "Offline (local)");
+      restoreUserStateAndResume(loadLocalState(STORAGE_KEY), { autoNavigate: false });
+      return;
+    }
+
+    showAuthGate({ checking: true });
+    try {
+      const res = await fetch("/api/auth/me", { credentials: "same-origin", cache: "no-store" });
+      const data = await res.json().catch(() => ({ authenticated: false }));
+      if (res.ok && data.authenticated && data.user) {
+        currentUser = data.user;
+        guestMode = false;
+        updateAccountHeader();
+        setSyncStatus("saved", "☁ Saved");
+        hideAuthGate();
+        restoreUserStateAndResume(data.progress, { autoNavigate: true });
+        return;
+      }
+    } catch (_) {
+      // Fall through to login gate or guest recovery
+    }
+
+    if (sessionStorage.getItem(GUEST_SESSION_KEY) === "1") {
+      enterGuestMode();
+      return;
+    }
+
+    updateAccountHeader();
+    setSyncStatus("local", "Not signed in");
+    renderDashboard();
+    renderReference();
+    showAuthGate({ checking: false, mode: "login" });
   }
 
   document.addEventListener("DOMContentLoaded", init);

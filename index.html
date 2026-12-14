@@ -34,6 +34,11 @@
           <span class="countdown-dot" aria-hidden="true"></span>
           <span id="countdown-text">Exam: Dec 19, 2:00 PM</span>
         </div>
+        <div class="sync-pill is-local" id="sync-status-pill" title="Progress sync status">Local only</div>
+        <div class="account-chip" id="account-controls">
+          <span class="account-user-label hidden" id="account-user-label"></span>
+          <button class="btn btn-outline btn-sm" id="account-action-btn" type="button">Sign In</button>
+        </div>
         <button class="btn btn-outline btn-sm" id="open-calc-drawer-btn" type="button" title="Quick Financial Calculator Drawer">
           Calc Drawer
         </button>
@@ -70,6 +75,14 @@
             <li><strong>Core Excel Traps:</strong> <code>=NPV()</code> starts at Year 1; <code>=RATE()</code> is periodic; <code>=IRR()</code> needs sign changes &amp; guess</li>
           </ul>
         </div>
+      </div>
+
+      <div class="resume-banner card hidden" id="resume-card">
+        <div class="resume-banner-info">
+          <span class="tag tag-gold">Continue Where You Left Off</span>
+          <p class="resume-summary" id="resume-summary"></p>
+        </div>
+        <button class="btn btn-gold" id="resume-action-btn" type="button">Resume Session →</button>
       </div>
 
       <div class="kpi-grid">
@@ -350,6 +363,64 @@
     </div>
     <div class="drawer-body" id="calculators-drawer-mount"></div>
   </aside>
+
+  <!-- AUTH / REMEMBERED LOGIN GATE -->
+  <div class="auth-gate hidden no-print" id="auth-gate" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-crest" aria-hidden="true">HKU</div>
+        <div>
+          <h2 id="auth-gate-title">PMBA 6003 Corporate Finance</h2>
+          <p class="muted-small" id="auth-gate-sub">Sign in so your exam progress is saved to your account and remembered on return.</p>
+        </div>
+      </div>
+
+      <div class="auth-checking-box hidden" id="auth-checking">
+        <div class="auth-spinner" aria-hidden="true"></div>
+        <p class="muted">Restoring your saved study session…</p>
+      </div>
+
+      <div id="auth-panel">
+        <div class="auth-tabs" role="tablist">
+          <button type="button" class="auth-tab active" id="auth-tab-login" role="tab" aria-selected="true">Sign In</button>
+          <button type="button" class="auth-tab" id="auth-tab-register" role="tab" aria-selected="false">Create Account</button>
+        </div>
+
+        <form id="auth-form" class="auth-form">
+          <div class="auth-field">
+            <label for="auth-identifier">Email or Username</label>
+            <input type="text" id="auth-identifier" autocomplete="username" required minlength="3" maxlength="80" placeholder="e.g. jan.goetz or jangoetz" />
+          </div>
+
+          <div class="auth-field hidden" id="auth-display-name-group">
+            <label for="auth-display-name">Display Name (optional)</label>
+            <input type="text" id="auth-display-name" autocomplete="name" maxlength="60" placeholder="e.g. Jan Goetz" />
+          </div>
+
+          <div class="auth-field">
+            <label for="auth-password">Password</label>
+            <input type="password" id="auth-password" autocomplete="current-password" required minlength="6" maxlength="128" placeholder="At least 6 characters" />
+          </div>
+
+          <label class="auth-checkbox-row">
+            <input type="checkbox" id="auth-remember" checked />
+            <span>Remember me on this device (30 days)</span>
+          </label>
+
+          <div class="auth-import-note hidden" id="auth-import-note"></div>
+          <div class="auth-error hidden" id="auth-error" role="alert"></div>
+
+          <button type="submit" class="btn btn-primary auth-submit-btn" id="auth-submit-btn">Sign In &amp; Continue</button>
+        </form>
+
+        <div class="auth-divider"><span>or</span></div>
+
+        <button type="button" class="btn btn-outline auth-guest-btn" id="auth-guest-btn">
+          Continue as Guest (saved in this browser only)
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- TOAST NOTIFICATION -->
   <div class="toast hidden no-print" id="app-toast" role="status" aria-live="polite"></div>
