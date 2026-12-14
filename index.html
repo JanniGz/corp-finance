@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PMBA 6003 Corporate Finance · Multiple-Choice Exam Prep</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <script src="js/questions.js" defer></script>
+  <script src="js/reference.js" defer></script>
+  <script src="js/calculators.js" defer></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <header class="app-header no-print">
+    <div class="header-inner">
+      <div class="brand" role="button" tabindex="0" id="brand-home-btn" aria-label="Go to Dashboard">
+        <div class="brand-crest" aria-hidden="true">HKU</div>
+        <div class="brand-text">
+          <div class="brand-title">PMBA 6003 Corporate Finance</div>
+          <div class="brand-subtitle">Final Exam MCQ Preparation · Prof. Tse-Chun Lin</div>
+        </div>
+      </div>
+
+      <nav class="main-nav" aria-label="Primary Navigation">
+        <button class="nav-tab active" data-tab="dashboard" type="button">Dashboard</button>
+        <button class="nav-tab" data-tab="practice" type="button">Practice Mode</button>
+        <button class="nav-tab" data-tab="mock" type="button">Mock Exam <span class="badge-pill">33 Qs</span></button>
+        <button class="nav-tab" data-tab="reference" type="button">Formula &amp; Excel Sheet</button>
+        <button class="nav-tab" data-tab="calculators" type="button">Calculators</button>
+      </nav>
+
+      <div class="header-actions">
+        <div class="countdown-pill" id="exam-countdown" title="Final Exam: Dec 19, 2026 · 2:00 PM – 5:00 PM">
+          <span class="countdown-dot" aria-hidden="true"></span>
+          <span id="countdown-text">Exam: Dec 19, 2:00 PM</span>
+        </div>
+        <button class="btn btn-outline btn-sm" id="open-calc-drawer-btn" type="button" title="Quick Financial Calculator Drawer">
+          Calc Drawer
+        </button>
+        <button class="btn btn-icon" id="theme-toggle-btn" type="button" aria-label="Toggle dark mode" title="Toggle Dark Mode">
+          <span id="theme-icon">☾</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- DASHBOARD VIEW -->
+    <section id="view-dashboard" class="view-section active" aria-labelledby="dash-heading">
+      <div class="hero-banner">
+        <div class="hero-content">
+          <div class="hero-kicker">HKU Business School · Open-Book Final Exam Prep</div>
+          <h1 id="dash-heading">Master all 33 Multiple-Choice Questions with Confidence</h1>
+          <p class="hero-desc">
+            Complete bank built from the Official Final Exam Sample Questions, Tutorials 1–3, Practice Sets, Lecture 2 Excel Worksheets, and Lectures 1–5. Includes timed 33-question exam simulation, instant step-by-step derivations, Excel formulas, and built-in financial solvers.
+          </p>
+          <div class="hero-actions">
+            <button class="btn btn-gold" id="dash-start-mock-btn" type="button">Start 33-Q Timed Mock Exam</button>
+            <button class="btn btn-primary-light" id="dash-practice-official-btn" type="button">Practice 14 Official Sample Qs</button>
+            <button class="btn btn-ghost-light" id="dash-drill-mistakes-btn" type="button">Drill Mistakes (<span id="dash-mistake-count">0</span>)</button>
+          </div>
+        </div>
+        <div class="exam-facts-card">
+          <div class="exam-facts-title">Syllabus Exam Rules (A2 · 30%)</div>
+          <ul class="exam-facts-list">
+            <li><strong>Date &amp; Time:</strong> Dec 19, 2026 · 2:00 PM – 5:00 PM (180 min)</li>
+            <li><strong>Format:</strong> 33 Multiple-Choice Questions (~5.45 min / Q)</li>
+            <li><strong>Materials:</strong> Open book — all class materials allowed</li>
+            <li><strong>Laptops:</strong> Excel, lecture slides &amp; e-textbook allowed</li>
+            <li><strong>Core Excel Traps:</strong> <code>=NPV()</code> starts at Year 1; <code>=RATE()</code> is periodic; <code>=IRR()</code> needs sign changes &amp; guess</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Question Bank</div>
+          <div class="kpi-value" id="kpi-total-qs">0</div>
+          <div class="kpi-sub">5-option MCQs (A–E)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Questions Attempted</div>
+          <div class="kpi-value" id="kpi-attempted">0</div>
+          <div class="kpi-sub"><span id="kpi-coverage">0%</span> bank coverage</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Practice Accuracy</div>
+          <div class="kpi-value" id="kpi-accuracy">—</div>
+          <div class="kpi-sub"><span id="kpi-correct-count">0</span> correct · <span id="kpi-flagged-count">0</span> flagged</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Best Mock Exam</div>
+          <div class="kpi-value" id="kpi-best-mock">—</div>
+          <div class="kpi-sub" id="kpi-mock-count">No timed mocks yet</div>
+        </div>
+      </div>
+
+      <div class="dashboard-grid">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Topic Mastery Breakdown</h2>
+              <p class="card-sub">Click any topic to launch a targeted practice drill</p>
+            </div>
+            <button class="btn btn-outline btn-sm" id="dash-browse-all-btn" type="button">Practice All Questions</button>
+          </div>
+          <div id="topic-mastery-list" class="topic-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Study Tools &amp; Mock History</h2>
+              <p class="card-sub">Manage saved progress or review past mock exams</p>
+            </div>
+          </div>
+          <div class="quick-links-stack">
+            <button class="quick-action-row" id="dash-go-tutorials-btn" type="button">
+              <span><strong>Practice Tutorials 1–3</strong><small>30 tutorial &amp; sample questions with derivations</small></span>
+              <span>→</span>
+            </button>
+            <button class="quick-action-row" id="dash-go-excel-btn" type="button">
+              <span><strong>Excel Modeling &amp; Traps Drill</strong><small>FV, PV, PMT, NPER, RATE, NPV, IRR &amp; Goal Seek</small></span>
+              <span>→</span>
+            </button>
+            <button class="quick-action-row" id="dash-go-cheatsheet-btn" type="button">
+              <span><strong>Open Printable Formula &amp; Excel Sheet</strong><small>MACRS table, MM cases, WACC, break-even &amp; IPO terms</small></span>
+              <span>→</span>
+            </button>
+          </div>
+
+          <h3 class="sub-section-title">Recent Mock Exams</h3>
+          <div id="mock-history-list" class="mock-history-list">
+            <div class="empty-state-sm">Complete a timed mock exam to track your 33-question readiness here.</div>
+          </div>
+
+          <div class="progress-footer-actions">
+            <button class="btn btn-outline btn-sm" id="export-progress-btn" type="button">Export Progress JSON</button>
+            <button class="btn btn-danger-outline btn-sm" id="reset-progress-btn" type="button">Reset Progress</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PRACTICE MODE VIEW -->
+    <section id="view-practice" class="view-section" aria-label="Practice Mode">
+      <div class="filter-bar card">
+        <div class="filter-row">
+          <div class="filter-group">
+            <label for="filter-topic">Topic</label>
+            <select id="filter-topic"></select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-source">Source</label>
+            <select id="filter-source">
+              <option value="ALL">All Sources</option>
+              <option value="Final Exam Sample">Final Exam Sample (14)</option>
+              <option value="Tutorial 1">Tutorial 1 &amp; Practice Set 1</option>
+              <option value="Tutorial 2">Tutorial 2 &amp; Practice Set 2</option>
+              <option value="Tutorial 3">Tutorial 3 (MBA Tutorials)</option>
+              <option value="Excel Worksheets">Excel Worksheets &amp; Modeling</option>
+              <option value="Practice Sets">Practice Sets &amp; Lecture Examples</option>
+              <option value="Lecture Synthesis">Lecture 1–5 Synthesis</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-type">Type</label>
+            <select id="filter-type">
+              <option value="ALL">All Types</option>
+              <option value="Quantitative">Quantitative</option>
+              <option value="Conceptual">Conceptual</option>
+              <option value="Excel">Excel</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-difficulty">Difficulty</label>
+            <select id="filter-difficulty">
+              <option value="ALL">All Levels</option>
+              <option value="Core">Core</option>
+              <option value="Standard">Standard</option>
+              <option value="Challenge">Challenge</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-status">Status</label>
+            <select id="filter-status">
+              <option value="ALL">All Statuses</option>
+              <option value="UNANSWERED">Unanswered</option>
+              <option value="MISSED">Missed Only</option>
+              <option value="FLAGGED">Flagged Only</option>
+              <option value="CORRECT">Correct Only</option>
+            </select>
+          </div>
+          <div class="filter-group filter-search">
+            <label for="filter-search">Search</label>
+            <input type="search" id="filter-search" placeholder="Search topic, formula, company..." />
+          </div>
+        </div>
+        <div class="filter-meta-bar">
+          <div class="filter-count" id="practice-match-count">0 questions</div>
+          <div class="filter-toggles">
+            <label class="toggle-chip">
+              <input type="checkbox" id="practice-shuffle-toggle" />
+              <span>Shuffle Order</span>
+            </label>
+            <button class="btn btn-outline btn-sm" id="practice-clear-filters-btn" type="button">Reset Filters</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="practice-layout">
+        <div class="question-stage card" id="practice-stage">
+          <!-- Dynamically populated -->
+        </div>
+
+        <aside class="practice-sidebar card">
+          <div class="sidebar-head">
+            <h3>Question Navigator</h3>
+            <span class="muted-small" id="practice-nav-summary">0 / 0</span>
+          </div>
+          <div class="legend-row">
+            <span class="legend-item"><i class="dot dot-correct"></i> Correct</span>
+            <span class="legend-item"><i class="dot dot-wrong"></i> Missed</span>
+            <span class="legend-item"><i class="dot dot-flag"></i> Flagged</span>
+          </div>
+          <div class="navigator-grid" id="practice-navigator"></div>
+          <div class="shortcut-hints">
+            <strong>Shortcuts:</strong> <code>A–E</code> or <code>1–5</code> answer · <code>Right-click</code> option to cross out · <code>← / →</code> prev/next · <code>F</code> flag
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- MOCK EXAM VIEW -->
+    <section id="view-mock" class="view-section" aria-label="Timed Mock Exam">
+      <div id="mock-lobby" class="card mock-lobby">
+        <div class="mock-lobby-header">
+          <div>
+            <span class="tag tag-gold">Exam Simulation</span>
+            <h2>PMBA 6003 Final Exam Simulator</h2>
+            <p class="muted">Replicates the exact exam structure: 33 multiple-choice questions, 3-hour countdown, deferred grading, option strike-through, and topic breakdown.</p>
+          </div>
+        </div>
+
+        <div class="mock-mode-grid">
+          <div class="mock-mode-card">
+            <h3>Full Final Exam (33 Questions)</h3>
+            <p>Stratified across Lectures 1–5 &amp; Excel Traps, matching the official 33-MCQ / 180-minute exam.</p>
+            <div class="mock-options-row">
+              <label class="radio-pill">
+                <input type="radio" name="mock-mix" value="balanced" checked />
+                <span>Balanced Mix (includes Official + Tutorials + Synthesis)</span>
+              </label>
+              <label class="radio-pill">
+                <input type="radio" name="mock-mix" value="fresh" />
+                <span>Unseen / Fresh Priority Mix</span>
+              </label>
+              <label class="radio-pill">
+                <input type="radio" name="mock-mix" value="quant" />
+                <span>Quantitative &amp; Excel Heavy Mix</span>
+              </label>
+            </div>
+            <button class="btn btn-primary" id="start-full-mock-btn" type="button">Launch 33-Q Exam (180 min)</button>
+          </div>
+
+          <div class="mock-mode-card">
+            <h3>Quick Sprint (15 Questions)</h3>
+            <p>Fast 60-minute timed check covering all core formulas, conceptual traps, and Excel rules.</p>
+            <ul class="sprint-list">
+              <li>15 stratified MCQs (A–E)</li>
+              <li>60-minute timer (pauseable)</li>
+              <li>Full score report &amp; solution walkthrough</li>
+            </ul>
+            <button class="btn btn-gold" id="start-sprint-mock-btn" type="button">Launch 15-Q Sprint (60 min)</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="mock-active" class="hidden">
+        <div class="mock-topbar card">
+          <div class="mock-progress-info">
+            <strong id="mock-title-label">Final Exam Simulation (33 Questions)</strong>
+            <span class="muted-small" id="mock-answered-counter">0 / 33 answered</span>
+          </div>
+          <div class="mock-timer-controls">
+            <div class="timer-display" id="mock-timer-display">180:00</div>
+            <button class="btn btn-outline btn-sm" id="mock-pause-btn" type="button">Pause</button>
+            <button class="btn btn-gold btn-sm" id="mock-submit-btn" type="button">Submit Exam</button>
+            <button class="btn btn-danger-outline btn-sm" id="mock-quit-btn" type="button">Exit</button>
+          </div>
+        </div>
+
+        <div class="practice-layout">
+          <div class="question-stage card" id="mock-stage"></div>
+          <aside class="practice-sidebar card">
+            <div class="sidebar-head">
+              <h3>Exam Palette</h3>
+              <span class="muted-small" id="mock-palette-meta">0 flagged</span>
+            </div>
+            <div class="legend-row">
+              <span class="legend-item"><i class="dot dot-answered"></i> Answered</span>
+              <span class="legend-item"><i class="dot dot-flag"></i> Flagged</span>
+              <span class="legend-item"><i class="dot dot-open"></i> Unanswered</span>
+            </div>
+            <div class="navigator-grid" id="mock-navigator"></div>
+            <p class="muted-small mt-sm">Right-click any choice to cross it out during elimination.</p>
+          </aside>
+        </div>
+      </div>
+
+      <div id="mock-report" class="hidden"></div>
+    </section>
+
+    <!-- FORMULA & EXCEL CHEAT SHEET VIEW -->
+    <section id="view-reference" class="view-section" aria-label="Formula and Excel Cheat Sheet">
+      <div class="card ref-toolbar no-print">
+        <div>
+          <h2>Open-Book Formula &amp; Excel Reference Sheet</h2>
+          <p class="muted">Organized by Lecture 1–5 + Excel Financial Functions, MACRS Table, and MM Propositions.</p>
+        </div>
+        <div class="ref-toolbar-actions">
+          <input type="search" id="ref-search-input" placeholder="Filter formulas, Excel functions, terms..." />
+          <button class="btn btn-primary" id="print-cheat-sheet-btn" type="button">Print / Save PDF</button>
+        </div>
+      </div>
+      <div id="reference-content" class="reference-sections"></div>
+    </section>
+
+    <!-- FINANCIAL CALCULATORS VIEW -->
+    <section id="view-calculators" class="view-section" aria-label="Financial Calculators">
+      <div class="card calc-intro">
+        <div>
+          <h2>Corporate Finance Exam Calculators</h2>
+          <p class="muted">Solve TVM, Bond YTM, NPV/IRR (with multi-IRR detection), WACC, Depreciation/Break-Even, and MM Valuation — and get the exact Excel formula for every calculation.</p>
+        </div>
+      </div>
+      <div id="calculators-main-mount"></div>
+    </section>
+  </main>
+
+  <!-- SLIDE-OVER CALCULATOR DRAWER -->
+  <div class="drawer-backdrop hidden no-print" id="calc-drawer-backdrop"></div>
+  <aside class="calc-drawer hidden no-print" id="calc-drawer" aria-label="Quick Financial Calculator Drawer">
+    <div class="drawer-header">
+      <div>
+        <h3>Quick Financial Calculator</h3>
+        <span class="muted-small">Solve while practicing without losing your question</span>
+      </div>
+      <button class="btn btn-icon" id="close-calc-drawer-btn" type="button" aria-label="Close calculator drawer">✕</button>
+    </div>
+    <div class="drawer-body" id="calculators-drawer-mount"></div>
+  </aside>
+
+  <!-- TOAST NOTIFICATION -->
+  <div class="toast hidden no-print" id="app-toast" role="status" aria-live="polite"></div>
+</body>
+</html>
